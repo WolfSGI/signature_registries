@@ -2,14 +2,13 @@ from inspect import isclass
 from wrapt import ObjectProxy
 from types import EllipsisType
 from collections import UserDict
-from collections.abc import Sequence, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import NamedTuple, Literal, ClassVar
 
-from plum import Signature
 from prejudice.errors import ConstraintsErrors
 from prejudice.types import Predicate
 from prejudice.utils import resolve_constraints
-from .resolver import SignatureResolver
+from .signature import Signature, most_specific, sort_by_specificity
 
 
 DEFAULT = ""
@@ -47,68 +46,71 @@ class Proxy(ObjectProxy):
         return self.__wrapped__(*args, **kwargs)
 
 
-def base_sorter(result: tuple[Signature, Proxy]):
-    return (
-        result[0],
-        result[1].__metadata__.name
-    )
-
-
 class Registry(UserDict[Signature, ObjectProxy]):
-    resolver: SignatureResolver
-
-    def __init__(self, data=None):
-        self.resolver = SignatureResolver()
-        super().__init__(data)
 
     def __setitem__(self, signature: Signature, proxy: ObjectProxy):
-        self.resolver.register(signature)
+        if signature in self:
+            raise ValueError(f"Signature already registered: {signature}.")
         super().__setitem__(signature, proxy)
 
-    def lookup(self, *args, sorter=base_sorter):
-        found = []
-        for signature, proxy in self.items():
-            if signature.match(args):
-                found.append((signature, proxy))
-        return (r[1] for r in sorted(found, key=sorter))
+    def find_most_specific(
+            self, signatures: list[Signature], values: tuple, name: str
+    ) -> Proxy:
+        found = most_specific(signatures)
+        if len(found) != 1:
+            # Nothing was found, or several are as specific as each other.
+            raise LookupError(values, name, found)
+        return self[found[0]]
 
-    def match(self, *args, name: str, sorter=base_sorter):
+    def lookup(self, *args, sorter=None) -> Iterator[Proxy]:
+        """All that match, from the most specific to the most general.
+
+        The last argument is the name, or None to accept any name.
+        `sorter` is a sort key, receiving a signature and its proxy.
+        """
+        *values, name = args
+        found = [
+            signature for signature in self if signature.match(values, name)]
+        if sorter is None:
+            found = sort_by_specificity(found)
+        else:
+            found.sort(key=lambda signature: sorter(
+                (signature, self[signature])))
+        return (self[signature] for signature in found)
+
+    def match(self, *args, name: str, sorter=None) -> Iterator[Proxy]:
         return self.lookup(*args, name, sorter=sorter)
 
-    def match_grouped(self, *args, sorter=base_sorter):
-        proxies = {}
-        for e in self.lookup(*args, None, sorter=sorter):
-            name = e.__metadata__.name
-            if name not in proxies:
-                proxies[name] = e
-        return proxies
+    def match_grouped(self, *args) -> dict[str, Proxy]:
+        """The most specific of each name, in the order of registration."""
+        names = {}
+        for signature in self:
+            if signature.match(args, None):
+                names.setdefault(signature.name, []).append(signature)
+        return {
+            name: self.find_most_specific(signatures, args, name)
+            for name, signatures in names.items()
+        }
 
     def fetch(self, *args, name: str = DEFAULT) -> Proxy:
-        match = self.resolver.resolve((*args, name))
-        return self[match]
+        """The most specific one with this name."""
+        found = [
+            signature for signature in self if signature.match(args, name)]
+        return self.find_most_specific(found, args, name)
 
-    def register(self, discriminant: Sequence[type], name: str = DEFAULT, **kwargs):
+    def register(
+            self,
+            discriminant: Sequence[type],
+            name: str = DEFAULT,
+            **kwargs
+    ):
         def register_resolver(func):
             proxy = Proxy(func, name=name, **kwargs)
-            signature = Signature(*discriminant, Literal[name] | None)
+            signature = Signature(*discriminant, name=name)
             self[signature] = proxy
             return func
 
         return register_resolver
-
-    def __ior__(self, other: 'Registry'):
-        result = super().__ior__(other)
-        result.resolver = SignatureResolver()
-        for signature in self.keys():
-            result.resolver.register(signature)
-        return result
-
-    def __or__(self, other: 'Registry'):
-        result = super().__or__(other)
-        result.resolver = SignatureResolver()
-        for signature in self.keys():
-            result.resolver.register(signature)
-        return result
 
 
 class TypedRegistry(Registry):
