@@ -1,5 +1,6 @@
 import copy
 import pytest
+from collections.abc import Iterable
 from itertools import permutations
 from typing import Any, NamedTuple
 from signature_registries import Registry, TypedRegistry, by_order
@@ -115,6 +116,19 @@ def test_registry_fetch_ambiguous():
     registry.register((Image, Any), name="show")(image)
     with pytest.raises(LookupError):
         registry.fetch(Both(), None, name="show")
+
+
+def test_registry_undecidable_types():
+    # beartype raises its own error when it has to compare these two.
+    registry = Registry()
+    registry.register((dict[str, int],), name="show")(page)
+    registry.register((Iterable[str],), name="show")(image)
+    value = {"a": 1}
+    with pytest.raises(LookupError):
+        registry.fetch(value, name="show")
+    with pytest.raises(LookupError):
+        registry.match_grouped(value)
+    assert [found() for found in registry.lookup(value)] == ["page", "image"]
 
 
 def test_registry_register_twice(pages):

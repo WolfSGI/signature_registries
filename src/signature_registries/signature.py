@@ -4,7 +4,8 @@ from operator import or_
 from types import NoneType, UnionType
 from typing import Any, Literal, Union, get_args, get_origin
 from beartype.door import TypeHint
-from beartype.roar import BeartypeDoorNonpepException
+from beartype.roar import (
+    BeartypeDoorIsSubhintException, BeartypeDoorNonpepException)
 
 
 def replace_nested_any(hint):
@@ -77,7 +78,11 @@ def is_covered(accepted, others) -> bool:
         accepted = TypeHint(Union[accepted])
     if isinstance(others, tuple):
         others = TypeHint(Union[others])
-    return accepted <= others
+    try:
+        return accepted <= others
+    except BeartypeDoorIsSubhintException:
+        # beartype can't compare them: neither one is preferred.
+        return False
 
 
 class Signature:

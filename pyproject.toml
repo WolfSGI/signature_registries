@@ -12,11 +12,25 @@ authors = [
     {name = "Souheil Chelfouh", email = "trollfot@gmail.com"},
 ]
 requires-python = ">=3.11"
+classifiers = [
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
 dependencies = [
   "beartype >= 0.22.2",
   "prejudice",
   "wrapt",
 ]
+
+[project.urls]
+Repository = "https://github.com/WolfSGI/signature_registries"
+Changelog = "https://github.com/WolfSGI/signature_registries/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = [
