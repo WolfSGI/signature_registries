@@ -2,7 +2,7 @@ import copy
 import pytest
 from itertools import permutations
 from typing import Any, NamedTuple
-from signature_registries import Registry, TypedRegistry
+from signature_registries import Registry, TypedRegistry, by_order
 
 
 class Page:
@@ -73,12 +73,48 @@ def test_registry_fetch_unknown(pages):
         pages.fetch(Page(), name="unknown")
 
 
+@pytest.mark.parametrize("reverse", (False, True))
+def test_registry_first_type_decides(reverse):
+    components = [((Page, Any), page), ((Any, Image), image)]
+    if reverse:
+        # The order of registration doesn't matter.
+        components.reverse()
+    registry = Registry()
+    for discriminant, component in components:
+        registry.register(discriminant, name="show")(component)
+
+    assert registry.fetch(Page(), Image(), name="show")() == "page"
+    assert registry.fetch(Image(), Image(), name="show")() == "image"
+    assert registry.match_grouped(Page(), Image())["show"]() == "page"
+    assert [found() for found in registry.lookup(Page(), Image())] == [
+        "page", "image"]
+
+
+def test_registry_theme():
+    """A request marked with a theme has the last word."""
+    class Request: ...
+    class DarkTheme(Request): ...
+
+    registry = Registry()
+    registry.register((Request, HomePage, Image), name="logo")(home)
+    registry.register((DarkTheme, Any, Any), name="logo")(lambda: "dark")
+    registry.register((Request, Any, Any), name="footer")(page)
+
+    values = HomePage(), Image()
+    assert registry.fetch(Request(), *values, name="logo")() == "home"
+    assert registry.fetch(DarkTheme(), *values, name="logo")() == "dark"
+    # What the theme does not define is the one of the site.
+    assert registry.fetch(DarkTheme(), *values, name="footer")() == "page"
+
+
 def test_registry_fetch_ambiguous():
+    class Both(Page, Image): ...
+
     registry = Registry()
     registry.register((Page, Any), name="show")(page)
-    registry.register((Any, Image), name="show")(image)
+    registry.register((Image, Any), name="show")(image)
     with pytest.raises(LookupError):
-        registry.fetch(Page(), Image(), name="show")
+        registry.fetch(Both(), None, name="show")
 
 
 def test_registry_register_twice(pages):
@@ -161,25 +197,26 @@ def test_registry_lookup_order():
     registry.register((Any,), name="show")(image)
     registry.register((Page,), name="show")(page)
     registry.register((HomePage,), name="show")(home)
-    assert names_of(registry.lookup(HomePage(), "show")) == [
+    assert names_of(registry.lookup(HomePage(), name="show")) == [
         "home", "page", "image"]
-    assert names_of(registry.lookup(Page(), "show")) == ["page", "image"]
-    assert names_of(registry.match(Image(), name="show")) == ["image"]
+    assert names_of(registry.lookup(Page(), name="show")) == ["page", "image"]
+    assert names_of(registry.lookup(Image(), name="show")) == ["image"]
 
 
 def test_registry_lookup_any_name(pages):
     pages.register((Page,), name="edit")(home)
-    assert names_of(pages.lookup(Page(), None)) == ["page", "home"]
-    assert names_of(pages.lookup(Page(), "edit")) == ["home"]
+    assert names_of(pages.lookup(Page())) == ["page", "home"]
+    assert names_of(pages.lookup(Page(), name="edit")) == ["home"]
 
 
 def test_registry_lookup_sorter():
     registry = Registry()
     registry.register((HomePage,), name="a", order=2)(home)
     registry.register((Page,), name="b", order=1)(page)
-    found = registry.lookup(
-        HomePage(), None, sorter=lambda x: x[1].__metadata__.order)
-    assert names_of(found) == ["page", "home"]
+    registry.register((HomePage,), name="c", order=1)(image)
+    assert names_of(registry.lookup(HomePage(), sorter=by_order)) == [
+        "page", "image", "home"]
+    assert names_of(registry.lookup(Page(), sorter=by_order)) == ["page"]
 
 
 @pytest.mark.parametrize("order", tuple(permutations(range(5))))
@@ -206,11 +243,64 @@ def test_registry_match_grouped_order(pages):
 def test_registry_match_grouped_ambiguous():
     registry = Registry()
     registry.register((Page, Any), name="show")(page)
-    registry.register((Any, Image), name="show")(image)
-    assert registry.match_grouped(Page(), Page())["show"]() == "page"
+    registry.register((Image, Any), name="show")(image)
+    assert registry.match_grouped(Page(), None)["show"]() == "page"
+
+    class Both(Page, Image): ...
+
     with pytest.raises(LookupError):
-        registry.match_grouped(Page(), Image())
+        registry.match_grouped(Both(), None)
 
 
 def test_registry_match_grouped_nothing(pages):
     assert pages.match_grouped(Image()) == {}
+
+
+def test_registry_group_views_by_classifiers():
+
+    def names_in(views, view, classifier):
+        return [
+            name for name, proxy in views.match_grouped(view).items()
+            if classifier in proxy.__metadata__.classifiers
+        ]
+
+    preferences = frozenset({"UserPreferences"})
+    views = Views()
+    views.register(..., name="index")(page)
+    views.register(..., name="password", classifiers=preferences)(page)
+    views.register(
+        ..., name="avatar", classifiers=preferences | {"Media"})(image)
+    views.register(
+        {"view": Image}, name="crop", classifiers=frozenset({"Media"}))(image)
+
+    # A page can be in several groups, or in none.
+    assert names_in(views, Page(), "UserPreferences") == ["password", "avatar"]
+    assert names_in(views, Page(), "Media") == ["avatar"]
+    assert names_in(views, Image(), "Media") == ["avatar", "crop"]
+    assert names_in(views, Page(), "Unknown") == []
+
+    # The most specific replaces the other one, classifiers included.
+    views.register({"view": HomePage}, name="password")(home)
+    assert names_in(views, HomePage(), "UserPreferences") == ["avatar"]
+    assert names_in(views, Page(), "UserPreferences") == ["password", "avatar"]
+
+    # The groups are kept when merging.
+    others = Views()
+    others.register(..., name="language", classifiers=preferences)(page)
+    assert names_in(views | others, Page(), "UserPreferences") == [
+        "password", "avatar", "language"]
+
+
+@pytest.mark.parametrize("discriminant", (
+    ..., (), (Any,), [Any], {}, {"view": Any}))
+def test_typed_registry_discriminant(discriminant):
+    views = Views()
+    views.register(discriminant, name="show")(page)
+    assert views.fetch(Image(), name="show")() == "page"
+
+
+@pytest.mark.parametrize("discriminant", (
+    Page, None, {"unknown": Page}, (Page, Page)))
+def test_typed_registry_wrong_discriminant(discriminant):
+    with pytest.raises(TypeError):
+        Views().register(discriminant, name="show")

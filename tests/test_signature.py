@@ -1,5 +1,6 @@
 import pytest
 from abc import ABC
+from collections.abc import Sequence
 from typing import Any, Literal, Protocol, Union
 from signature_registries import Signature
 
@@ -40,6 +41,18 @@ class Titled(Protocol):
     (Union[Page, Image], Image(), True),
     (Page | Image, None, False),
     (Page | Any, Image(), True),
+    (list[int], [1, 2], True),
+    (list[int], ["a", "b"], False),
+    (list[int], [], True),
+    (list[int] | None, None, True),
+    (list[int] | None, ["a"], False),
+    (list[Any], ["a"], True),
+    (dict[str, int], {"a": 1}, True),
+    (dict[str, int], {"a": "b"}, False),
+    (type[Page], HomePage, True),
+    (type[Page], Image, False),
+    (Literal["show"], "show", True),
+    (Literal["show"], "edit", False),
 ))
 def test_signature_match(hint, value, expected):
     assert Signature(hint).match((value,), None) is expected
@@ -66,6 +79,14 @@ def test_signature_match_number_of_values():
     ((Page,), (Page | None,)),
     ((HomePage | None,), (Page | None,)),
     ((HomePage, Any), (Page, Any)),
+    ((list[int],), (list,)),
+    ((list[int],), (list[Any],)),
+    ((list[int],), (Sequence[int],)),
+    ((list[int],), (list[int] | None,)),
+    ((list[HomePage],), (list[Page],)),
+    ((list,), (object,)),
+    ((list[int],), (Any,)),
+    ((Literal["show"],), (str,)),
 ))
 def test_signature_is_more_specific(specific, general):
     specific, general = Signature(*specific), Signature(*general)
@@ -76,13 +97,37 @@ def test_signature_is_more_specific(specific, general):
 @pytest.mark.parametrize("left, right", (
     (Signature(Page), Signature(Page)),
     (Signature(Page), Signature(Image)),
-    (Signature(Page, Any), Signature(Any, Page)),
+    # The first types can't be compared: the next ones don't matter.
+    (Signature(Page, Page), Signature(Image, Any)),
     (Signature(HomePage), Signature(Page, Any)),
+    (Signature(list[int]), Signature(list[str])),
     (Signature(HomePage, name="show"), Signature(Page, name="edit")),
 ))
 def test_signature_not_comparable(left, right):
     assert not left.is_more_specific(right)
     assert not right.is_more_specific(left)
+
+
+def test_signature_is_covered_by():
+    expected = Signature(Page, Page)
+    assert Signature(Page, Page).is_covered_by(expected)
+    assert Signature(Page, HomePage).is_covered_by(expected)
+    # Preferred because of the first type, but it accepts something else.
+    other = Signature(HomePage, Any)
+    assert other.is_more_specific(expected)
+    assert not other.is_covered_by(expected)
+
+
+@pytest.mark.parametrize("preferred, other", (
+    ((Page, Any), (Any, Page)),
+    ((HomePage, Any), (Page, HomePage)),
+    ((Page, HomePage, Any), (Page, Page, HomePage)),
+    ((Page, Image), (Page | Image, HomePage)),
+))
+def test_signature_first_different_type_decides(preferred, other):
+    preferred, other = Signature(*preferred), Signature(*other)
+    assert preferred.is_more_specific(other)
+    assert not other.is_more_specific(preferred)
 
 
 def test_signature_equality():
@@ -104,7 +149,7 @@ def test_signature_representation():
 
 
 @pytest.mark.parametrize(
-    "hint", (Literal["show"], list[int], "Page", Titled))
+    "hint", ("Page", Titled, 3))
 def test_signature_unsupported_type(hint):
     with pytest.raises(TypeError):
         Signature(hint)

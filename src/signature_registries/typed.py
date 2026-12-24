@@ -8,6 +8,10 @@ T = TypeVar("T", covariant=True)
 
 
 class TypedValue(Generic[T, H], dict[type[T], H]):
+    """A dict whose keys are types, with a value for each.
+
+    `lookup` follows the inheritance. When merging, the right one wins.
+    """
     __slots__ = ()
 
     @staticmethod
@@ -20,8 +24,21 @@ class TypedValue(Generic[T, H], dict[type[T], H]):
             if parent in self:
                 yield self[parent]
 
+    def __or__(self, other: "TypedValue"):
+        if not isinstance(other, dict):
+            return NotImplemented
+        new = self.__class__()
+        new.update(self)
+        new.update(other)
+        return new
+
 
 class TypedSet(Generic[T, H], dict[type[T], set[H]]):
+    """A dict whose keys are types, with a set of components for each.
+
+    `lookup` follows the inheritance: a component added to a type and to its
+    parent is found twice. When merging, the sets are united.
+    """
     __slots__ = ()
 
     def add(self, cls: type[T], component: H):
@@ -38,18 +55,18 @@ class TypedSet(Generic[T, H], dict[type[T], set[H]]):
             if parent in self:
                 yield from self[parent]
 
-    def __or__(self, other: "TypedSet"):
-        new = TypedSet()
-        for cls, seq in self.items():
-            components = new.setdefault(cls, set())
-            components |= seq
-        for cls, seq in other.items():
-            components = new.setdefault(cls, set())
-            components |= seq
-        return new
-
     def __ior__(self, other: "TypedSet"):
-        for cls, seq in other.items():
-            components = self.setdefault(cls, set())
-            components |= seq
+        if not isinstance(other, dict):
+            return NotImplemented
+        for cls, components in other.items():
+            # A missing set is created: `other` keeps its own.
+            self.setdefault(cls, set()).update(components)
         return self
+
+    def __or__(self, other: "TypedSet"):
+        if not isinstance(other, dict):
+            return NotImplemented
+        new = self.__class__()
+        new |= self
+        new |= other
+        return new
