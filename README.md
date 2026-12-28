@@ -169,11 +169,9 @@ Without a sorter, the order is not used.
 They put a component in one or several groups:
 
 ```python
-preferences = frozenset({"UserPreferences"})
-
-
 @views.register(
-    (User, Page), name="password", title="Password", classifiers=preferences)
+    (User, Page), name="password", title="Password",
+    classifiers=["UserPreferences"])
 def change_password(user, page):
     return "password"
 
@@ -185,6 +183,9 @@ titles = [
 ]
 assert titles == ["Password"]
 ```
+
+Any iterable of strings will do: it becomes a `frozenset`. A string alone raises
+a `TypeError`.
 
 ### Conditions
 

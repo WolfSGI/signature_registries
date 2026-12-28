@@ -2,21 +2,18 @@
 
 ## 0.3 (unreleased)
 
-### Breaking changes
-
-- The metadata given to `register` are checked by `beartype`. The `classifiers`
-  have to be a `frozenset`: replace `classifiers=("listing",)` with
-  `classifiers=frozenset({"listing"})`.
-- An unknown argument of `register` is not a `TypeError` anymore: see `data`.
-- `ProxyMetadata` has no default values anymore: they are those of `Proxy`.
-
 ### New features
 
 - `ProxyMetadata.data` has the arguments of `register` that are not declared,
-  like `icon="pencil"`. It is a read-only dict.
+  like `icon="pencil"`. It is a read-only dict. A mistake in the name of an
+  argument, like `ordre=3`, is thus not a `TypeError` anymore: it is in `data`.
+
+- The `classifiers` can be any iterable of strings: they become a `frozenset`.
 
 ### Improvements
 
+- The declared types of the metadata are checked by `beartype` when a component
+  is registered.
 - `Registry.match_grouped` checks the types that several components share only
   once per call. The result is the same.
 

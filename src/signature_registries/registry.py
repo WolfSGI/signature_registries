@@ -3,7 +3,8 @@ from beartype import beartype
 from wrapt import ObjectProxy
 from types import EllipsisType, MappingProxyType
 from collections import UserDict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable, Iterable, Iterator, Mapping, Sequence)
 from typing import Any, ClassVar, NamedTuple
 
 from prejudice.errors import ConstraintsErrors
@@ -53,13 +54,17 @@ class Proxy(ObjectProxy):
             title: str = "",
             order: int = 0,
             description: str = "",
-            classifiers: frozenset[str] = frozenset(),
+            classifiers: Iterable[str] = (),
             conditions: Sequence[Callable] | None = None,
             **data: Any):
+        if isinstance(classifiers, str):
+            # Its letters would be the classifiers.
+            raise TypeError(f"Not a group of classifiers: {classifiers!r}.")
         super().__init__(wrapped)
         self.__metadata__ = ProxyMetadata(
             callable(wrapped), isclass(wrapped), name, title, order,
-            description, classifiers, conditions, MappingProxyType(data))
+            description, frozenset(classifiers), conditions,
+            MappingProxyType(data))
 
     def __evaluate__(self, *args, **kwargs) -> ConstraintsErrors | None:
         """The errors of the conditions, or None if they all pass.

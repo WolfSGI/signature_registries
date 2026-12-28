@@ -95,7 +95,8 @@ def test_proxy_classifiers_are_not_shared():
     {"title": 3},
     {"order": "3"},
     {"description": None},
-    {"classifiers": ("listing",)},
+    {"classifiers": 3},
+    {"classifiers": (3,)},
     {"conditions": refuse},
 ))
 def test_proxy_metadata_are_checked(metadata):
@@ -131,3 +132,21 @@ def test_proxy_data_is_read_only():
     with pytest.raises(TypeError):
         del data["icon"]
     assert data == {"icon": "file"}
+
+
+@pytest.mark.parametrize("classifiers", (
+    ("listing", "menu"),
+    ["listing", "menu"],
+    {"listing", "menu"},
+    frozenset({"listing", "menu"}),
+    (name for name in ("listing", "menu")),
+))
+def test_proxy_classifiers_are_a_frozenset(classifiers):
+    found = Proxy(show, classifiers=classifiers).__metadata__.classifiers
+    assert isinstance(found, frozenset)
+    assert found == {"listing", "menu"}
+
+
+def test_proxy_classifiers_refuse_a_string():
+    with pytest.raises(TypeError, match="listing"):
+        Proxy(show, classifiers="listing")
