@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "signature_registries"
-version = "0.2"
+version = "0.3"
 description = "Registries of components, found by name and by the types of the arguments"
 readme = "README.md"
 license = "MIT"
