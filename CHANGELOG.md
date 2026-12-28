@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3 (unreleased)
+
+### Breaking changes
+
+- The metadata given to `register` are checked by `beartype`. The `classifiers`
+  have to be a `frozenset`: replace `classifiers=("listing",)` with
+  `classifiers=frozenset({"listing"})`.
+- An unknown argument of `register` is not a `TypeError` anymore: see `data`.
+- `ProxyMetadata` has no default values anymore: they are those of `Proxy`.
+
+### New features
+
+- `ProxyMetadata.data` has the arguments of `register` that are not declared,
+  like `icon="pencil"`. It is a read-only dict.
+
+### Improvements
+
+- `Registry.match_grouped` checks the types that several components share only
+  once per call. The result is the same.
+
 ## 0.2 (2026-12-24)
 
 ### Breaking changes

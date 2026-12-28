@@ -1,4 +1,5 @@
 import pytest
+from beartype.roar import BeartypeCallHintParamViolation
 from prejudice.errors import ConstraintError
 from signature_registries import Proxy, Registry
 
@@ -87,3 +88,46 @@ def test_proxy_classifiers_are_not_shared():
     assert Proxy(show).__metadata__.classifiers == frozenset()
     with pytest.raises(AttributeError):
         Proxy(show).__metadata__.classifiers.add("admin")
+
+
+@pytest.mark.parametrize("metadata", (
+    {"name": None},
+    {"title": 3},
+    {"order": "3"},
+    {"description": None},
+    {"classifiers": ("listing",)},
+    {"conditions": refuse},
+))
+def test_proxy_metadata_are_checked(metadata):
+    with pytest.raises(BeartypeCallHintParamViolation):
+        Proxy(show, **metadata)
+    with pytest.raises(BeartypeCallHintParamViolation):
+        Registry().register((Page,), **metadata)(show)
+
+
+def test_proxy_title_is_left_untouched():
+    class Translatable(str):
+        pass
+
+    title = Translatable("Show")
+    assert Proxy(show, title=title).__metadata__.title is title
+
+
+def test_proxy_data():
+    assert Proxy(show).__metadata__.data == {}
+
+    registry = Registry()
+    registry.register((Page,), title="Page", icon="file", callable=3)(show)
+    metadata = registry.fetch(Page()).__metadata__
+    assert metadata.title == "Page"
+    assert metadata.data == {"icon": "file", "callable": 3}
+    assert metadata.callable is True
+
+
+def test_proxy_data_is_read_only():
+    data = Proxy(show, icon="file").__metadata__.data
+    with pytest.raises(TypeError):
+        data["icon"] = "pencil"
+    with pytest.raises(TypeError):
+        del data["icon"]
+    assert data == {"icon": "file"}

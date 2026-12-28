@@ -65,12 +65,16 @@ assert list(menu) == ["edit", "history"]
 assert menu["edit"](Admin(), Page()) == "edit"
 ```
 
-`lookup` returns all that match, from the most specific to the most general:
+`lookup` returns all that match:
 
 ```python
 found = views.lookup(Admin(), Page(), name="edit")
 assert [view(Admin(), Page()) for view in found] == ["edit", "suggest"]
 ```
+
+Without a `sorter`, they go from the most specific to the most general. To list
+many components, like the subscribers of an event, give `sorter=by_order`: it
+follows their [`order`](#order), and is faster.
 
 ### Which one is preferred
 
@@ -127,6 +131,9 @@ for each.
 and `conditions`. They are found in the `__metadata__` of what the registry
 returns. The component itself is left untouched, so it can be registered
 several times.
+
+They are checked by `beartype` when the component is registered: an `order="3"`
+raises an error.
 
 ### Order
 
@@ -204,6 +211,24 @@ assert view.__evaluate__(Admin(), Page()) is None
 
 **A registry never evaluates the conditions.** `fetch` returns the component
 even if they refuse it: call `__evaluate__` before using it.
+
+### Other data
+
+Any other argument is put in `data`, a read-only dict, without being checked:
+
+```python
+@views.register((User, Page), name="share", title="Share", icon="link")
+def share_page(user, page):
+    return "shared"
+
+
+view = views.fetch(User(), Page(), name="share")
+assert view.__metadata__.title == "Share"
+assert view.__metadata__.data == {"icon": "link"}
+```
+
+A mistake in the name of an argument is thus not an error: `tilte="Share"` is in
+`data`.
 
 ## Describing the discriminant
 

@@ -266,6 +266,32 @@ def test_registry_match_grouped_ambiguous():
         registry.match_grouped(Both(), None)
 
 
+def test_registry_match_grouped_checks_shared_types_once():
+    checked = []
+
+    class Checked(type):
+        def __instancecheck__(cls, value):
+            checked.append(value)
+            return super().__instancecheck__(value)
+
+    class Item(metaclass=Checked):
+        pass
+
+    class Document(Item):
+        pass
+
+    registry = Registry()
+    for name in ("show", "edit", "delete"):
+        registry.register((Item,), name=name)(lambda: None)
+
+    document = Document()
+    for value, names in (
+            (document, ["show", "edit", "delete"]), ("other", [])):
+        checked.clear()
+        assert list(registry.match_grouped(value)) == names
+        assert checked == [value]
+
+
 def test_registry_match_grouped_nothing(pages):
     assert pages.match_grouped(Image()) == {}
 

@@ -1,6 +1,7 @@
 from inspect import isclass
+from beartype import beartype
 from wrapt import ObjectProxy
-from types import EllipsisType
+from types import EllipsisType, MappingProxyType
 from collections import UserDict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any, ClassVar, NamedTuple
@@ -19,16 +20,18 @@ class ProxyMetadata(NamedTuple):
 
     Only the name and the conditions have a meaning for this package. The
     others are there for the application: `order` for `by_order`, and
-    `classifiers` to put a component in one or several groups.
+    `classifiers` to put a component in one or several groups. The `data` are
+    the arguments that are not declared here, like an `icon`: a read-only dict.
     """
     callable: bool
     isclass: bool
-    name: str = ""
-    title: str = ""
-    order: int = 0
-    description: str = ""
-    classifiers: frozenset[str] = frozenset()
-    conditions: Sequence[Predicate] | None = None
+    name: str
+    title: str
+    order: int
+    description: str
+    classifiers: frozenset[str]
+    conditions: Sequence[Predicate] | None
+    data: Mapping[str, Any]
 
 
 class Proxy(ObjectProxy):
@@ -41,13 +44,22 @@ class Proxy(ObjectProxy):
     # by its class. It sets all the others on the wrapped object.
     __metadata__: ProxyMetadata | None = None
 
-    def __init__(self, wrapped, **kwargs):
+    @beartype
+    def __init__(
+            self,
+            wrapped: Any,
+            *,
+            name: str = "",
+            title: str = "",
+            order: int = 0,
+            description: str = "",
+            classifiers: frozenset[str] = frozenset(),
+            conditions: Sequence[Callable] | None = None,
+            **data: Any):
         super().__init__(wrapped)
         self.__metadata__ = ProxyMetadata(
-            callable(wrapped),
-            isclass(wrapped),
-            **kwargs
-        )
+            callable(wrapped), isclass(wrapped), name, title, order,
+            description, classifiers, conditions, MappingProxyType(data))
 
     def __evaluate__(self, *args, **kwargs) -> ConstraintsErrors | None:
         """The errors of the conditions, or None if they all pass.
@@ -118,8 +130,14 @@ class Registry(UserDict[Signature, Proxy]):
         The names are in the order of registration.
         """
         names = {}
+        checked = {}
         for signature in self:
-            if signature.match(args, None):
+            # Many components share the same types: they are checked once.
+            types = signature.accepted
+            matched = checked.get(types)
+            if matched is None:
+                matched = checked[types] = signature.match(args, None)
+            if matched:
                 names.setdefault(signature.name, []).append(signature)
         return {
             name: self._find_most_specific(signatures, args, name)
@@ -140,7 +158,7 @@ class Registry(UserDict[Signature, Proxy]):
     ):
         """Decorate a component to register it.
 
-        The other arguments are those of `ProxyMetadata`.
+        The other arguments are those of `Proxy`.
         """
         def register_component(component):
             proxy = Proxy(component, name=name, **kwargs)
